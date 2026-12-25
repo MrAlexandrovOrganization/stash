@@ -612,7 +612,7 @@ func (s *svc) Similar(ctx context.Context, req model.SimilarRequest) ([]*model.I
 			select {
 			case r := <-results:
 				if r.err != nil {
-					slog.WarnContext(ctx, "search embedding branch unavailable", "kind", r.kind, "error", r.err)
+					slog.WarnContext(ctx, "search embedding branch unavailable", "kind", r.kind)
 					continue
 				}
 				if r.kind == model.EmbeddingKindText {

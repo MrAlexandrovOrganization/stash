@@ -385,3 +385,31 @@ native output remains visible as unknown for further investigation.
 Dashboard-only updates use `[resources-only]` in the main commit message. CI
 checks the package, while worker publication and application rollout are skipped.
 The pinned observability package is delivered through the collector CI/CD.
+
+## Private media browsing in Notes
+
+Notes uses the existing internal HTTP service behind its authenticated mobile
+API. No public Stash route, MinIO credential or model endpoint is required.
+Search results from `/items/page`, `/items` and `/similar` include an optional
+boolean `indexed`. It reports presence of the visual embedding used by
+`/similar?item=...`. Text search and transcription are independent. This is
+a read-only projection of existing rows and does not enqueue work.
+
+- `GET /items/{id}/preview` returns a JPEG with a maximum edge of 480 pixels
+  and a maximum size of 512 KiB. One ffmpeg decoder runs at a time with a
+  five-second deadline and a ten-second total request budget including queue
+  time. It reads a seekable sample of up to 4 MiB from the start and 1 MiB
+  from the end of the object. The temporary file is unlinked before use.
+  Only the input descriptor and selected media demuxers are allowed. Documents
+  return 415. Unsupported codecs, oversized images, or files whose first frame
+  or metadata falls outside the sample may return 422. Show a placeholder in
+  that case. Do not fetch the original while rendering the list.
+- `GET /items/{id}/file` still downloads the original for Telegram. MinIO
+  supports HEAD and single byte ranges for video playback (206, or 416 for
+  unsatisfiable ranges). Access logs and HTTP server traces record route
+  templates without search queries and item identifiers.
+
+Run `make check` with Docker, Buf and the Go plugins installed. Install ffmpeg
+with the fd protocol on the development host to exercise real JPEG, GIF and MP4
+preview decoding in `TestPreviewWithFFmpeg`. The test skips only if ffmpeg is
+unavailable. The server image already includes ffmpeg.

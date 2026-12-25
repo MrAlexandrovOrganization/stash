@@ -38,6 +38,11 @@ const defaultSearchLimit = 1000
 //go:embed sql/search_base.sql
 var searchBaseSQL string
 
+//go:embed sql/search_columns.sql
+var searchColumnsSQL string
+
+var searchColumns = fmt.Sprintf(searchColumnsSQL, itemColumns)
+
 //go:embed sql/similar.sql
 var similarSQL string
 
@@ -52,7 +57,7 @@ func (r *postgres) Search(ctx context.Context, q model.SearchQuery) ([]*model.It
 	if limit <= 0 || limit > defaultSearchLimit {
 		limit = defaultSearchLimit
 	}
-	query := searchBaseSQL + fmt.Sprintf(" SELECT %s FROM matched ORDER BY relevance DESC, created_at DESC, id DESC LIMIT $5 OFFSET $6", itemColumns)
+	query := searchBaseSQL + fmt.Sprintf(" SELECT %s FROM matched ORDER BY relevance DESC, created_at DESC, id DESC LIMIT $5 OFFSET $6", searchColumns)
 	rows, err := r.db.Query(ctx, query, q.Text, q.Tags, q.ExcludeTags, literalSearchPattern(q.Text), limit, max(0, q.Offset))
 	if err != nil {
 		return nil, err
@@ -60,7 +65,7 @@ func (r *postgres) Search(ctx context.Context, q model.SearchQuery) ([]*model.It
 	defer rows.Close()
 	var items []*model.Item
 	for rows.Next() {
-		item, err := scanItem(rows)
+		item, err := scanSearchItem(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -268,20 +273,41 @@ func (r *postgres) Similar(ctx context.Context, q model.SimilarQuery) ([]*model.
 	if textVector == nil && imageVector == nil {
 		return nil, fmt.Errorf("similar: no embedding vector provided")
 	}
-	rows, err := r.db.Query(ctx, fmt.Sprintf(similarSQL, itemColumns), textVector, imageVector, q.TextWeight, q.ImageWeight, limit, max(0, q.Offset), q.Tags, q.ExcludeTags)
+	rows, err := r.db.Query(ctx, fmt.Sprintf(similarSQL, searchColumns), textVector, imageVector, q.TextWeight, q.ImageWeight, limit, max(0, q.Offset), q.Tags, q.ExcludeTags)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var items []*model.Item
 	for rows.Next() {
-		item, err := scanItem(rows)
+		item, err := scanSearchItem(rows)
 		if err != nil {
 			return nil, err
 		}
 		items = append(items, item)
 	}
 	return items, rows.Err()
+}
+
+// Keep the base item projection and scanner shared with upload and processing.
+// The final search-only column follows all fields in itemColumns.
+type searchRow struct {
+	scanner
+	indexed *bool
+}
+
+func (r *searchRow) Scan(fields ...any) error {
+	return r.scanner.Scan(append(fields, r.indexed)...)
+}
+
+func scanSearchItem(row scanner) (*model.Item, error) {
+	result := &searchRow{scanner: row, indexed: new(bool)}
+	item, err := scanItem(result)
+	if err != nil {
+		return nil, err
+	}
+	item.Indexed = result.indexed
+	return item, nil
 }
 
 func scanItem(row scanner) (*model.Item, error) {

@@ -18,11 +18,12 @@ import (
 )
 
 type Handler struct {
-	svc service.Service
+	svc         service.Service
+	previewSlot chan struct{}
 }
 
 func New(svc service.Service) *Handler {
-	return &Handler{svc: svc}
+	return &Handler{svc: svc, previewSlot: make(chan struct{}, 1)}
 }
 
 func (h *Handler) Register(mux *http.ServeMux) {
@@ -31,6 +32,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /items/page", h.searchPage)
 	mux.HandleFunc("GET /items/{id}", h.getItem)
 	mux.HandleFunc("GET /items/{id}/file", h.getFile)
+	mux.HandleFunc("GET /items/{id}/preview", h.preview)
 	mux.HandleFunc("DELETE /items/{id}", h.deleteItem)
 	mux.HandleFunc("PATCH /items/{id}", h.updateItem)
 	mux.HandleFunc("POST /items/{id}/describe", h.describeItem)
@@ -125,7 +127,7 @@ func (h *Handler) searchPage(w http.ResponseWriter, r *http.Request) {
 	}
 	page, err := h.svc.SearchPage(r.Context(), q)
 	if err != nil {
-		slog.ErrorContext(r.Context(), "search page", "error", err)
+		slog.ErrorContext(r.Context(), "search page failed")
 		writeErr(w, http.StatusInternalServerError, "search failed")
 		return
 	}
@@ -158,9 +160,20 @@ func (h *Handler) getFile(w http.ResponseWriter, r *http.Request) {
 	defer rc.Close()
 
 	w.Header().Set("Content-Type", item.ContentType)
-	w.Header().Set("Content-Disposition", `attachment; filename="`+item.FileName+`"`)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": item.FileName}))
+	w.Header().Set("Cache-Control", "private, no-store")
+	// MinIO objects are seekable. ServeContent streams only the requested
+	// bytes, including AVPlayer's initial range probe and subsequent seeks.
+	if file, ok := rc.(io.ReadSeeker); ok {
+		if strings.Contains(r.Header.Get("Range"), ",") {
+			writeErr(w, http.StatusRequestedRangeNotSatisfiable, "only single ranges supported")
+			return
+		}
+		http.ServeContent(w, r, "", item.UpdatedAt, file)
+		return
+	}
 	if _, err := io.Copy(w, rc); err != nil {
-		slog.Error("stream file", "error", err)
+		slog.ErrorContext(r.Context(), "stream file failed")
 	}
 }
 
@@ -255,7 +268,7 @@ func (h *Handler) similar(w http.ResponseWriter, r *http.Request) {
 		defer f.Close()
 		data, err := io.ReadAll(f)
 		if err != nil {
-			slog.Error("similar: read image", "error", err)
+			slog.ErrorContext(r.Context(), "similar image read failed")
 			writeErr(w, http.StatusInternalServerError, "read image failed")
 			return
 		}
@@ -285,7 +298,7 @@ func (h *Handler) similar(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusServiceUnavailable, "search temporarily unavailable")
 			return
 		}
-		slog.Error("similar", "error", err)
+		slog.ErrorContext(r.Context(), "similar search failed")
 		writeErr(w, http.StatusInternalServerError, "similar search failed")
 		return
 	}

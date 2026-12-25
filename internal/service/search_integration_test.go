@@ -73,6 +73,20 @@ func TestSimilarExcludesUnindexedAndRanksPartialVectors(t *testing.T) {
 	if err := repo.SetImageEmbedding(t.Context(), "opposite", opposite); err != nil {
 		t.Fatal(err)
 	}
+	page, err := (&svc{repo: repo}).SearchPage(t.Context(), model.SearchQuery{Limit: 100})
+	if err != nil || len(page.Items) != 84 {
+		t.Fatalf("page: %v", err)
+	}
+	checkIndex := func(item *model.Item) {
+		t.Helper()
+		want := item.ID == "image-only" || item.ID == "both" || item.ID == "opposite"
+		if item.Indexed == nil || *item.Indexed != want {
+			t.Fatalf("wrong visual index state for %s", item.ID)
+		}
+	}
+	for _, item := range page.Items {
+		checkIndex(item)
+	}
 	for _, q := range []model.SimilarQuery{
 		{ImageVector: image, ImageWeight: 1}, {TextVector: text, TextWeight: 1},
 		{TextVector: text, ImageVector: image, TextWeight: 1, ImageWeight: 1},
@@ -86,6 +100,7 @@ func TestSimilarExcludesUnindexedAndRanksPartialVectors(t *testing.T) {
 			t.Fatalf("got %d, want %d: %v", len(got), want, err)
 		}
 		for _, item := range got {
+			checkIndex(item)
 			if item.ID == "opposite" || len(item.ID) >= 8 && item.ID[:8] == "pending-" {
 				t.Fatal(fmt.Sprint("unrankable item: ", item.ID))
 			}
