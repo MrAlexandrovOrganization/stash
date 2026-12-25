@@ -34,6 +34,9 @@ type Item struct {
 	FileUniqueID         *string   `json:"file_unique_id,omitempty"`
 	CreatedAt            time.Time `json:"created_at"`
 	UpdatedAt            time.Time `json:"updated_at"`
+
+	// Indexed indicates visual similarity readiness on search results.
+	Indexed *bool `json:"indexed,omitempty"`
 }
 
 type SearchQuery struct {

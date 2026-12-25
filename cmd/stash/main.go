@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -195,7 +196,7 @@ func main() {
 	h.Register(mux)
 
 	slog.Info("starting", "addr", cfg.Addr)
-	server := otelhttp.NewHandler(accessLog(mux), "stash")
+	server := privateHTTP(mux)
 	if err := http.ListenAndServe(cfg.Addr, server); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -238,6 +239,30 @@ func (w *accessLogResponseWriter) Write(p []byte) (int, error) {
 	n, err := w.ResponseWriter.Write(p)
 	w.bytes += n
 	return n, err
+}
+
+// OpenTelemetry takes URL attributes before ServeMux dispatch. Give both
+// telemetry and access logs only the registered route, never an item ID or
+// search terms. Restore the original URL exclusively for application code.
+func privateHTTP(mux *http.ServeMux, opts ...otelhttp.Option) http.Handler {
+	type originalRequest struct{}
+	dispatch := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		req := r.Context().Value(originalRequest{}).(*http.Request).WithContext(r.Context())
+		req.Body = r.Body
+		mux.ServeHTTP(w, req)
+	})
+	traced := otelhttp.NewHandler(accessLog(dispatch), "stash", opts...)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, pattern := mux.Handler(r)
+		_, route, ok := strings.Cut(pattern, " ")
+		if !ok {
+			route = "/unmatched"
+		}
+		safe := r.WithContext(context.WithValue(r.Context(), originalRequest{}, r))
+		safe.URL = &url.URL{Path: route}
+		safe.RequestURI = route
+		traced.ServeHTTP(w, safe)
+	})
 }
 
 func accessLog(next http.Handler) http.Handler {
