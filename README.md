@@ -54,6 +54,91 @@ Only WorkerService is public through Caddy. Consumer APIs/database/cache ports
 are private. The shared workers hostname routes distinct protobuf services;
 no SSH tunnels or public inbound ports on Mac/WSL are needed.
 
+## Telegram history and durable delivery
+
+Deploy the coordinator before the inbox-enabled stash-bot. The internal
+`POST /telegram/items` accepts the same multipart fields as `POST /items`,
+plus `telegram_chat_id`, `telegram_message_id`, `telegram_sent_at` (RFC 3339
+with offset), optional `telegram_media_group_id`, and `telegram_file_id`.
+Live uploads require `file_unique_id`. Use `media_type=animation` for Telegram
+animations carried as MP4. Keep both routes restricted to trusted callers.
+Desktop imports use `telegram_origin=desktop_export` and a required SHA-256
+instead of a Bot API file ID. Do not retry on the legacy replacement route.
+
+Migration 015 is additive. The new route returns the ordinary Item with HTTP
+201, including on replay. A new item has an optional RFC 3339 `sent_at` from
+the source message. The stable item ID, `created_at` (addition time), existing
+ordering and paging contract remain unchanged. The Notes client can show
+`sent_at` when present. Earlier items have no verified submission timestamp.
+Existing items are never relabelled, redated or reindexed by replay.
+The receipt stores caption, album ID when available, digest, immutable object
+key, provenance, message time and, for imports, a separate `recovered_at`.
+Distinct messages can point to the same bytes. Desktop keys refer to the
+bot peer as seen by the owner. Bot API keys refer to the chat as seen by
+the bot. Never subtract offsets or assume their message numbers coincide.
+A conflict with a recorded message or deleted target returns 409. Investigate
+before any further action. Only a fresh item enters normal processing.
+Concurrent unused upload reservations expire through the normal GC.
+
+### Private reconciliation procedure
+
+1. Use Telegram Desktop's **Export chat history** for just the bot dialog.
+   Choose JSON, the whole period, photos, videos, GIFs and files at maximum
+   size. Keep the directory and all plans private, outside Git. Verify the
+   bot's numeric ID and owner ID against the configured bot and ROOT_ID.
+   Include neither the bot token nor Telegram login credentials in commands.
+2. Use a private loopback SSH tunnel to the verified coordinator. The Python
+   3.9+ helper talks only to 127.0.0.1 and does not follow redirects. With a
+   stable inventory, run the following using local values.
+
+   ```sh
+   umask 077
+   python3 scripts/recover_telegram.py "$EXPORT/result.json" --bot "$BOT_ID" \
+     --owner "$OWNER_ID" --port "$LOCAL_PORT" --plan "$PRIVATE/review.json"
+   ```
+
+   The default is read-only. The helper validates the peer before opening
+   media, ignores other senders and unsupported kinds, uses date_unixtime
+   in UTC, and keeps file_name or the exported basename. Telegram may omit
+   original names, group IDs and file identifiers. The helper cannot recover
+   those fields or enumerate messages already removed from the export.
+   Months use UTC. Repeat counts overlap the status counts. Group coverage
+   counts only explicit groups with both stored and unmatched members.
+   For efficiency only same-size objects are streamed for hashing after a
+   separate server integrity check. Any unreadable candidate object, short
+   read or changing page inventory aborts the pass. Check SQL vs object keys,
+   lengths, GC, multipart uploads and indexing failures separately first.
+3. Examine missing candidates privately against known upload failures,
+   search-by-image requests, intentional deletions, edits, conversions and
+   ambiguous matches. Never infer loss from message number gaps, a filename
+   or timestamp alone. Keep only confirmed send events in a separate mode
+   0600 JSON array copied from the plan. Review the earliest occurrence
+   first. Keep distinct repeated sends in the original plan for later batches.
+   The proof binds each entry to its caption, IDs, original time and bytes.
+4. Coordinate a single deployment window with Notes and pause other writers.
+   Before rollout take a private PostgreSQL custom dump including receipts,
+   a consistent MinIO snapshot and an offline inbox volume backup. Record
+   the current image digests, verify the dump in a disposable database and
+   compare counts and object checksums. Stop if backups cannot be verified.
+5. Start with one verified photo and one video. Run the same command with
+   `--apply "$PRIVATE/batch.json"` in place of `--plan`. Each batch accepts
+   1–10 reviewed events. Each response is checked by downloading through
+   the normal file endpoint and comparing SHA-256. After a timeout, rerun
+   the same approved batch to resolve uncertain commits. Verify the receipts,
+   captions, times, album membership, search, index jobs, and actual playback
+   from the bot before continuing. Repeat the dry run after the last batch.
+6. To roll back, stop the importer and inbox consumer, preserve the inbox
+   and revert the images in reverse order. The extra columns and table can
+   remain. Isolate any incorrect additions via the exact reviewed receipt
+   keys and created_item flag. Check later references and user edits. Never
+   delete shared items or restore over live data without explicit approval.
+   Rehearse any data repair against restored copies first.
+
+`make upload-test` tests concurrent deliveries, deletion, CLI dry run, replay,
+partial albums, caption search and preservation on disposable PostgreSQL.
+When ffmpeg is installed the CLI fixture generates and decodes real JPEG
+and MP4 over the HTTP file endpoint. No Telegram account is required.
+
 ## Running
 
 Workers, Ollama and their updater use `restart: always` so existing containers

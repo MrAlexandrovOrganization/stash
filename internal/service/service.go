@@ -162,12 +162,6 @@ func (s *svc) Upload(ctx context.Context, r io.Reader, meta model.UploadMeta) (*
 	// The key is independent of the user-supplied filename and deduplicated item
 	// ID. Concurrent attempts always write different objects, including on retry.
 	path := "uploads/" + uuid.NewString()
-	if err := s.repo.ReserveUpload(ctx, path); err != nil {
-		return nil, fmt.Errorf("reserve upload: %w", err)
-	}
-	if err := s.files.Put(ctx, path, r, meta.Size, meta.ContentType); err != nil {
-		return nil, fmt.Errorf("store file: %w", err)
-	}
 	item := &model.Item{
 		ID: id, Type: meta.Type, FileName: meta.FileName,
 		ContentType: meta.ContentType, Size: meta.Size, StoragePath: path,
@@ -181,13 +175,36 @@ func (s *svc) Upload(ctx context.Context, r io.Reader, meta model.UploadMeta) (*
 		fu := meta.FileUniqueID
 		item.FileUniqueID = &fu
 	}
-	saved, err := s.repo.SaveUpload(ctx, item)
+	if meta.Telegram != nil {
+		match, err := s.telegramMatch(ctx, meta)
+		if err != nil {
+			return nil, err
+		}
+		if match != nil {
+			return s.repo.SaveTelegram(ctx, item, match, *meta.Telegram)
+		}
+	}
+	if err := s.repo.ReserveUpload(ctx, path); err != nil {
+		return nil, fmt.Errorf("reserve upload: %w", err)
+	}
+	if err := s.files.Put(ctx, path, r, meta.Size, meta.ContentType); err != nil {
+		return nil, fmt.Errorf("store file: %w", err)
+	}
+	var saved *model.Item
+	var err error
+	if meta.Telegram != nil {
+		saved, err = s.repo.SaveTelegram(ctx, item, nil, *meta.Telegram)
+	} else {
+		saved, err = s.repo.SaveUpload(ctx, item)
+	}
 	if err != nil {
 		// This includes ambiguous commit outcomes: the journal decides whether the
 		// new object is live. Never delete either version from a failed request.
 		return nil, fmt.Errorf("save item: %w", err)
 	}
-	s.processUploadedMedia(saved.ID, saved.StoragePath, meta)
+	if saved.StoragePath == path {
+		s.processUploadedMedia(saved.ID, saved.StoragePath, meta)
+	}
 	return saved, nil
 }
 

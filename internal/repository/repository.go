@@ -14,6 +14,8 @@ type Repository interface {
 	// ReserveUpload journals a fresh key before storage I/O. SaveUpload atomically
 	// publishes it, chooses the deduplication owner and retires the previous key.
 	ReserveUpload(ctx context.Context, path string) error
+	TelegramCandidates(ctx context.Context, size int64, unique string) ([]*model.Item, error)
+	SaveTelegram(ctx context.Context, item, match *model.Item, receipt model.TelegramReceipt) (*model.Item, error)
 	SaveUpload(ctx context.Context, item *model.Item) (*model.Item, error)
 	// CollectFile locks one due journal entry through the idempotent removal.
 	CollectFile(ctx context.Context, remove func(context.Context, string) error) (bool, error)

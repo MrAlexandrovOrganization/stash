@@ -86,12 +86,6 @@ def check():
             + (ROOT / "migrations/011_file_unique_id_index_repair.sql").read_text()
             + "COMMIT;"
         )
-        query = (ROOT / "internal/repository/sql/get_by_file_unique_id.sql").read_text()
-        # Prepared statements are connection-local; use the actual embedded query
-        # in the same session when checking which record receives re-uploads.
-        result = sql("PREPARE lookup(text) AS " + query + " EXECUTE lookup('shared');")
-        if not any(line.startswith("new|image|") for line in result.splitlines()):
-            raise AssertionError("deduplication lookup did not select the newest item")
         sql("""
             DO $$ BEGIN
               IF (SELECT count(*) FROM items) <> 7 OR EXISTS (
@@ -112,6 +106,19 @@ def check():
             CREATE EXTENSION amcheck;
             SELECT bt_index_check('items_file_unique_id_idx', true, true);
         """)
+        # Validate 011 in isolation above, then exercise the runtime lookup
+        # and logical restore against the complete deployed schema.
+        for migration in sorted((ROOT / "migrations").glob("*.sql")):
+            if migration.name > "011_file_unique_id_index_repair.sql":
+                sql("BEGIN;" + migration.read_text() + "COMMIT;")
+        if sql("SELECT count(*) FROM items WHERE sent_at IS NOT NULL") != "0":
+            raise AssertionError("an unverified Telegram date was backfilled")
+        query = (ROOT / "internal/repository/sql/get_by_file_unique_id.sql").read_text()
+        # Prepared statements are connection-local; use the actual embedded query
+        # in the same session when checking which record receives re-uploads.
+        result = sql("PREPARE lookup(text) AS " + query + " EXECUTE lookup('shared');")
+        if not any(line.startswith("new|image|") for line in result.splitlines()):
+            raise AssertionError("deduplication lookup did not select the newest item")
         dump = run("docker", "exec", NAME, "pg_dump", "-U", "postgres", "-Fc", "postgres")
         sql("CREATE DATABASE restored")
         run(

@@ -12,6 +12,9 @@ const (
 )
 
 type Item struct {
+	// SentAt is known only for a verified Telegram submission.
+	SentAt *time.Time `json:"sent_at,omitempty"`
+
 	ProcessingGeneration int64     `json:"-"`
 	ID                   string    `json:"id"`
 	Type                 MediaType `json:"type"`
@@ -82,7 +85,16 @@ const (
 	EmbeddingKindImage EmbeddingKind = "image"
 )
 
+type TelegramReceipt struct {
+	Origin               string
+	ChatID, MessageID    int64
+	SentAt               time.Time
+	MediaGroupID, FileID string
+	SHA256               [32]byte
+}
+
 type UploadMeta struct {
+	Telegram        *TelegramReceipt
 	Type            MediaType
 	FileName        string
 	ContentType     string

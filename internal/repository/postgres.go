@@ -24,7 +24,7 @@ func NewPostgres(db *pgxpool.Pool) Repository {
 
 const itemColumns = `id, type, file_name, content_type, size, storage_path, description, tags,
 	source, original_caption, transcript, ai_description, ai_description_error,
-	transcript_job_id, telegram_file_id, file_unique_id, created_at, updated_at, processing_generation`
+	transcript_job_id, telegram_file_id, file_unique_id, created_at, updated_at, processing_generation, sent_at`
 
 func (r *postgres) Get(ctx context.Context, id string) (*model.Item, error) {
 	row := r.db.QueryRow(ctx, `SELECT `+itemColumns+` FROM items WHERE id = $1`, id)
@@ -294,7 +294,7 @@ func scanItem(row scanner) (*model.Item, error) {
 		&item.Transcript, &item.AIDescription, &item.AIDescriptionError,
 		&item.TranscriptJobID, &item.TelegramFileID,
 		&item.FileUniqueID,
-		&item.CreatedAt, &item.UpdatedAt, &item.ProcessingGeneration,
+		&item.CreatedAt, &item.UpdatedAt, &item.ProcessingGeneration, &item.SentAt,
 	)
 	if err != nil {
 		if err == pgx.ErrNoRows {

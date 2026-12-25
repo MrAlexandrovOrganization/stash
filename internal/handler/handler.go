@@ -27,6 +27,7 @@ func New(svc service.Service) *Handler {
 
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /items", h.upload)
+	mux.HandleFunc("POST /telegram/items", h.upload)
 	mux.HandleFunc("GET /items", h.search)
 	mux.HandleFunc("GET /items/page", h.searchPage)
 	mux.HandleFunc("GET /items/{id}", h.getItem)
@@ -39,7 +40,17 @@ func (h *Handler) Register(mux *http.ServeMux) {
 }
 
 func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseMultipartForm(100 << 20); err != nil {
+	telegram := r.Pattern == "POST /telegram/items"
+	budget := int64(100 << 20)
+	if telegram {
+		budget = 2 << 20
+		r.Body = http.MaxBytesReader(w, r.Body, 513<<20)
+	}
+	if err := r.ParseMultipartForm(budget); err != nil {
+		if telegram {
+			writeErr(w, 400, "invalid telegram upload")
+			return
+		}
 		writeErr(w, http.StatusBadRequest, "parse form: "+err.Error())
 		return
 	}
@@ -68,7 +79,26 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
 		FileUniqueID:    r.FormValue("file_unique_id"),
 	}
 
+	if telegram {
+		meta.Telegram, err = telegramReceipt(r, file, header.Size)
+		if err != nil {
+			writeErr(w, 400, "invalid telegram receipt")
+			return
+		}
+		meta.FileUniqueID = r.PostForm.Get("file_unique_id")
+		if r.PostForm.Get("media_type") == "animation" {
+			meta.Type = model.MediaTypeGIF
+		}
+	}
 	item, err := h.svc.Upload(r.Context(), file, meta)
+	if errors.Is(err, repository.ErrTelegramConflict) {
+		writeErr(w, 409, "telegram identity conflict")
+		return
+	}
+	if telegram && err != nil {
+		writeErr(w, 500, "telegram upload failed")
+		return
+	}
 	if err != nil {
 		slog.Error("upload", "error", err)
 		writeErr(w, http.StatusInternalServerError, "upload failed")
