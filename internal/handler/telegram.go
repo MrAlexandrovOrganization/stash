@@ -39,7 +39,7 @@ func telegramReceipt(r *http.Request, file multipart.File, size int64) (*model.T
 		if t.FileID == "" || f.Get("file_unique_id") == "" {
 			return nil, invalid
 		}
-	case "desktop_export":
+	case "desktop_export", "telegram_web":
 		if t.FileID != "" || chat <= 0 {
 			return nil, invalid
 		}
@@ -57,7 +57,7 @@ func telegramReceipt(r *http.Request, file multipart.File, size int64) (*model.T
 		return nil, err
 	}
 	copy(t.SHA256[:], hash.Sum(nil))
-	if t.Origin == "desktop_export" && f.Get("sha256") != hex.EncodeToString(t.SHA256[:]) {
+	if t.Origin != "bot_api" && f.Get("sha256") != hex.EncodeToString(t.SHA256[:]) {
 		return nil, invalid
 	}
 	return t, nil

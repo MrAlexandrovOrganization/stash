@@ -72,7 +72,7 @@ func TestDesktopRecoveryCLI(t *testing.T) {
 	check := func(wantItems, wantEvents int) {
 		t.Helper()
 		var items, events int
-		if err := db.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM items), count(*) FROM telegram_receipts WHERE recovered_at > sent_at AND origin='desktop_export'`).Scan(&items, &events); err != nil || items != wantItems || events != wantEvents {
+		if err := db.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM items), count(*) FROM telegram_receipts WHERE recovered_at > sent_at AND origin IN ('desktop_export','telegram_web')`).Scan(&items, &events); err != nil || items != wantItems || events != wantEvents {
 			t.Fatalf("items %d events %d err %v", items, events, err)
 		}
 	}
@@ -86,7 +86,23 @@ func TestDesktopRecoveryCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("first", "["+string(events[0])+"]")
+	webPlan := filepath.Join(dir, "web")
+	run(false, "--web", "--plan", webPlan)
+	webRaw, err := os.ReadFile(webPlan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var webEvents []json.RawMessage
+	if err = json.Unmarshal(webRaw, &webEvents); err != nil {
+		t.Fatal(err)
+	}
+	write("web-first", "["+string(webEvents[0])+"]")
+	run(false, "--web", "--apply", filepath.Join(dir, "web-first"))
 	run(false, "--apply", filepath.Join(dir, "first"))
+	var origin string
+	if err = db.QueryRow(t.Context(), "SELECT origin FROM telegram_receipts").Scan(&origin); err != nil || origin != "telegram_web" {
+		t.Fatal("origin", err)
+	}
 	check(1, 1)
 	if out := run(false); !strings.Contains(out, `"partial_groups": 1`) {
 		t.Fatal(out)

@@ -63,7 +63,11 @@ with offset), optional `telegram_media_group_id`, and `telegram_file_id`.
 Live uploads require `file_unique_id`. Use `media_type=animation` for Telegram
 animations carried as MP4. Keep both routes restricted to trusted callers.
 Desktop imports use `telegram_origin=desktop_export` and a required SHA-256
-instead of a Bot API file ID. Do not retry on the legacy replacement route.
+instead of a Bot API file ID. For locally assembled single-chat JSON from
+Telegram Web, use `--web` on both plan and apply. Match the send time tooltip
+with seconds and the local timezone. Never use the original forwarded post
+date, a thumbnail, or an inferred caption. Web and Desktop share the owner's
+message namespace while retaining the first receipt's provenance. Do not retry on the legacy replacement route.
 
 Migration 015 is additive. The new route returns the ordinary Item with HTTP
 201, including on replay. A new item has an optional RFC 3339 `sent_at` from

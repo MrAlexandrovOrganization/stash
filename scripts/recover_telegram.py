@@ -227,11 +227,16 @@ def main():
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--bot", type=int, required=True)
     parser.add_argument("--owner", type=int, required=True)
+    parser.add_argument("--web", action="store_true", help="single-chat JSON assembled from verified Telegram Web downloads and original send times")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--plan", type=Path, help="write new private JSON plan, no upload")
     mode.add_argument("--apply", type=Path, help="approved subset, one to ten events")
     args = parser.parse_args()
     entries = read_chat(args.result, args.bot, args.owner)
+    if args.web:
+        for entry in entries.values():
+            if "fields" in entry:
+                entry["fields"]["telegram_origin"] = "telegram_web"
     stash = Stash(args.port)
     summary = reconcile(stash, entries)
     print(json.dumps(summary, sort_keys=True), flush=True)

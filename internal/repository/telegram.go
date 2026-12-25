@@ -38,7 +38,7 @@ func (r *postgres) SaveTelegram(ctx context.Context, item, match *model.Item, t 
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	keys := []string{fmt.Sprintf("msg:%s:%d:%d", t.Origin, t.ChatID, t.MessageID), fmt.Sprintf("sha:%x", t.SHA256)}
+	keys := []string{fmt.Sprintf("msg:%t:%d:%d", t.Origin == "bot_api", t.ChatID, t.MessageID), fmt.Sprintf("sha:%x", t.SHA256)}
 	if item.FileUniqueID != nil {
 		keys = append(keys, *item.FileUniqueID)
 	}
