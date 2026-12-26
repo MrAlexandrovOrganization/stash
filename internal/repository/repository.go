@@ -21,6 +21,7 @@ type Repository interface {
 	CollectFile(ctx context.Context, remove func(context.Context, string) error) (bool, error)
 	Get(ctx context.Context, id string) (*model.Item, error)
 	Delete(ctx context.Context, id string) error
+	Timeline(ctx context.Context, limit int, cursor string) (*model.TimelinePage, error)
 	Search(ctx context.Context, q model.SearchQuery) ([]*model.Item, error)
 	CountSearch(ctx context.Context, q model.SearchQuery) (int, error)
 	Update(ctx context.Context, id string, meta model.UpdateMeta) error

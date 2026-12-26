@@ -502,3 +502,32 @@ Run `make check` with Docker, Buf and the Go plugins installed. Install ffmpeg
 with the fd protocol on the development host to exercise real JPEG, GIF and MP4
 preview decoding in `TestPreviewWithFFmpeg`. The test skips only if ffmpeg is
 unavailable. The server image already includes ffmpeg.
+
+### Chronological browsing
+
+`GET /items/timeline?limit=24&cursor=<item UUID>` returns `items`, the total
+number of distinct stored items in `total`, and `next_cursor`. Omit the
+cursor for the first page. The default limit is 24 and the range is 1–100.
+An empty next cursor marks the end. The next request resumes after that
+item in the current order, so inserts ahead of it do not shift the page.
+Each response uses one PostgreSQL snapshot. A malformed cursor returns 400.
+If its item disappeared, 409 tells the caller to refresh. Refresh also picks
+up new receipts that change the position of previously returned items.
+
+Each item appears once with its earliest verified `sent_at` on the current
+storage key. The query compares the item's timestamp with matching receipts
+and ignores a timestamp inherited from an older object after replacement.
+Indexing, recovery and insertion times never substitute for a send time.
+Undated items follow dated items, newest creation first, then descending ID.
+
+Albums share a nonempty media group within one chat and message namespace.
+Web and Desktop exports use the sender's namespace, separate from Bot API.
+Albums sort by their latest member's time (`album_at`), then descending maximum
+message number and stable item ID. Members retain their own send times and
+ascending message order, including across page boundaries. Use `album_at`
+for day headers when an album spans midnight. The response includes visual
+index readiness but omits file keys, Telegram identifiers and processing errors.
+Search and similarity ranking are unchanged.
+
+`make upload-test` uses synthetic receipts and 3,000 fixture items to check
+chronology, cursor stability, replacements, repeated imports and album order.

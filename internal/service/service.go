@@ -27,6 +27,7 @@ type Service interface {
 	Get(ctx context.Context, id string) (*model.Item, error)
 	GetFile(ctx context.Context, id string) (io.ReadCloser, *model.Item, error)
 	Delete(ctx context.Context, id string) error
+	Timeline(ctx context.Context, limit int, cursor string) (*model.TimelinePage, error)
 	Search(ctx context.Context, q model.SearchQuery) ([]*model.Item, error)
 	SearchPage(ctx context.Context, q model.SearchQuery) (*model.SearchPage, error)
 	Update(ctx context.Context, id string, meta model.UpdateMeta) (*model.Item, error)
@@ -256,6 +257,10 @@ func (s *svc) GetFile(ctx context.Context, id string) (io.ReadCloser, *model.Ite
 
 func (s *svc) Delete(ctx context.Context, id string) error {
 	return s.repo.Delete(ctx, id)
+}
+
+func (s *svc) Timeline(ctx context.Context, limit int, cursor string) (*model.TimelinePage, error) {
+	return s.repo.Timeline(ctx, limit, cursor)
 }
 
 func (s *svc) Search(ctx context.Context, q model.SearchQuery) ([]*model.Item, error) {
