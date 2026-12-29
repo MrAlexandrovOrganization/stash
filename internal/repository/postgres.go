@@ -36,7 +36,9 @@ func (r *postgres) Get(ctx context.Context, id string) (*model.Item, error) {
 const defaultSearchLimit = 1000
 
 //go:embed sql/search_base.sql
-var searchBaseSQL string
+var searchBaseTemplate string
+
+var searchBaseSQL = withTagFilter(searchBaseTemplate, "$2::text[]", "$3::text[]")
 
 //go:embed sql/search_columns.sql
 var searchColumnsSQL string
@@ -44,11 +46,13 @@ var searchColumnsSQL string
 var searchColumns = fmt.Sprintf(searchColumnsSQL, itemColumns)
 
 //go:embed sql/similar.sql
-var similarSQL string
+var similarTemplate string
+
+var similarSQL = withTagFilter(similarTemplate, "$7::text[]", "$8::text[]")
 
 func (r *postgres) CountSearch(ctx context.Context, q model.SearchQuery) (int, error) {
 	var count int
-	err := r.db.QueryRow(ctx, searchBaseSQL+" SELECT count(*) FROM matched", q.Text, q.Tags, q.ExcludeTags, literalSearchPattern(q.Text)).Scan(&count)
+	err := r.db.QueryRow(ctx, searchBaseSQL+" SELECT count(*) FROM matched", q.Text, tagKeys(q.Tags), tagKeys(q.ExcludeTags), literalSearchPattern(q.Text)).Scan(&count)
 	return count, err
 }
 
@@ -58,7 +62,7 @@ func (r *postgres) Search(ctx context.Context, q model.SearchQuery) ([]*model.It
 		limit = defaultSearchLimit
 	}
 	query := searchBaseSQL + fmt.Sprintf(" SELECT %s FROM matched ORDER BY relevance DESC, created_at DESC, id DESC LIMIT $5 OFFSET $6", searchColumns)
-	rows, err := r.db.Query(ctx, query, q.Text, q.Tags, q.ExcludeTags, literalSearchPattern(q.Text), limit, max(0, q.Offset))
+	rows, err := r.db.Query(ctx, query, q.Text, tagKeys(q.Tags), tagKeys(q.ExcludeTags), literalSearchPattern(q.Text), limit, max(0, q.Offset))
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +277,7 @@ func (r *postgres) Similar(ctx context.Context, q model.SimilarQuery) ([]*model.
 	if textVector == nil && imageVector == nil {
 		return nil, fmt.Errorf("similar: no embedding vector provided")
 	}
-	rows, err := r.db.Query(ctx, fmt.Sprintf(similarSQL, searchColumns), textVector, imageVector, q.TextWeight, q.ImageWeight, limit, max(0, q.Offset), q.Tags, q.ExcludeTags)
+	rows, err := r.db.Query(ctx, fmt.Sprintf(similarSQL, searchColumns), textVector, imageVector, q.TextWeight, q.ImageWeight, limit, max(0, q.Offset), tagKeys(q.Tags), tagKeys(q.ExcludeTags))
 	if err != nil {
 		return nil, err
 	}

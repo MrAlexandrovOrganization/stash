@@ -11,20 +11,13 @@ WITH source AS (
         plainto_tsquery('english', $1) AS en_query
     FROM source
 ), matched AS (
-    SELECT ranked.*,
+    SELECT i.*,
         CASE WHEN $1 = '' THEN 0 ELSE
             ts_rank_cd(ru, ru_query) + ts_rank_cd(en, en_query) +
             CASE WHEN body ~* $4 THEN 1 ELSE 0 END
         END AS relevance
-    FROM ranked
+    FROM ranked i
     WHERE ($1 = '' OR body ~* $4
            OR ru @@ ru_query OR en @@ en_query)
-      AND NOT EXISTS (
-          SELECT 1 FROM unnest($2::text[]) AS wanted
-          WHERE NOT EXISTS (SELECT 1 FROM unnest(tags) AS tag WHERE lower(tag) = lower(wanted))
-      )
-      AND NOT EXISTS (
-          SELECT 1 FROM unnest(tags) AS tag, unnest($3::text[]) AS excluded
-          WHERE lower(tag) = lower(excluded)
-      )
+      AND /* tag_filter */
 )

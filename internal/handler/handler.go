@@ -32,6 +32,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /items", h.search)
 	mux.HandleFunc("GET /items/page", h.searchPage)
 	mux.HandleFunc("GET /items/timeline", h.timeline)
+	mux.HandleFunc("GET /items/tags", h.tagSuggestions)
+	mux.HandleFunc("POST /items/tags/update", h.updateTags)
 	mux.HandleFunc("GET /items/{id}", h.getItem)
 	mux.HandleFunc("GET /items/{id}/file", h.getFile)
 	mux.HandleFunc("GET /items/{id}/preview", h.preview)

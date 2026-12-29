@@ -27,6 +27,8 @@ type Service interface {
 	Get(ctx context.Context, id string) (*model.Item, error)
 	GetFile(ctx context.Context, id string) (io.ReadCloser, *model.Item, error)
 	Delete(ctx context.Context, id string) error
+	TagSuggestions(ctx context.Context, prefix string) ([]string, error)
+	UpdateTags(ctx context.Context, update model.TagUpdate) ([]model.ItemTags, error)
 	Timeline(ctx context.Context, limit int, cursor string) (*model.TimelinePage, error)
 	Search(ctx context.Context, q model.SearchQuery) ([]*model.Item, error)
 	SearchPage(ctx context.Context, q model.SearchQuery) (*model.SearchPage, error)

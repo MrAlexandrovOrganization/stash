@@ -445,6 +445,44 @@ CLIP; model/checkpoint spaces and existing vectors are unchanged.
 missing vectors, language matching, tag filters and pages beyond 1000 items using
 synthetic data in a disposable database. No production data or models are used.
 
+### Updating tags from Notes
+
+The internal HTTP API exposes the same `items.tags` array used by uploads,
+search and the timeline. No migration or external processing is required.
+Keep these routes behind the same private boundary as other item mutations.
+
+* `GET /items/tags?q=prefix` returns `{"tags":["Summer trip"]}` with at most
+  50 suggestions, most frequently tagged items first. Omit `q`, pass an
+  empty value or pass a single `#` for popular tags. Prefixes are literal.
+* `POST /items/tags/update` takes `items`, `add` and `remove`. Supply 1–128
+  distinct items with a lowercase UUID `id` and the exact RFC3339Nano
+  `updated_at` returned by Stash. Both tag arrays are required. Each accepts
+  0–50 strings and at least one array must be nonempty.
+* Each response item contains only `id`, `updated_at` and the current `tags`.
+  The `items` array follows request order. Keep the returned timestamps for
+  the next edit, including all fractional digits.
+
+A new tag contains 1–48 Unicode characters after NFC normalization, removal
+of one optional leading `#` and collapsing spaces. Commas separate tags in
+existing filters and cannot appear inside a new tag. Control characters,
+duplicates and overlap between the two arrays return HTTP 400. Matching is
+case-insensitive. Other tags retain their original spelling and order,
+including legacy strings outside these limits. Invalid historical labels
+are excluded from suggestions and preserved during edits.
+
+For a user query such as `#Summer trip`, send
+`GET /items/page?tags=Summer%20trip`. The entire phrase is one exact tag.
+A URL-encoded leading `%23` in the tag filter is also accepted. Use `q`
+for general text search. Positive and negative exact filters use the same
+tag normalization on list, page and similarity requests.
+
+Stash locks selected rows in ID order and checks all versions before writing.
+A missing item, a future version or an outdated selection requiring any
+write returns HTTP 409 for the whole batch. If a reply was lost, retry the
+same body. Older versions are accepted only when every requested change is
+already present. The server then returns current tags and timestamps without
+another write. On conflict, refresh the selection before editing again.
+
 ## Настройки наблюдаемости
 
 `monitoring/observability.json` описывает только компоненты и ресурсы этого

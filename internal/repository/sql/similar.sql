@@ -1,16 +1,9 @@
 WITH distances AS (
-    SELECT items.*,
+    SELECT i.*,
         CASE WHEN $1::vector IS NOT NULL THEN 1 - (embedding_text <=> $1::vector) END AS text_score,
         CASE WHEN $2::vector IS NOT NULL THEN 1 - (embedding_image <=> $2::vector) END AS image_score
-    FROM items
-    WHERE NOT EXISTS (
-        SELECT 1 FROM unnest($7::text[]) AS wanted
-        WHERE NOT EXISTS (SELECT 1 FROM unnest(tags) AS tag WHERE lower(tag) = lower(wanted))
-    )
-    AND NOT EXISTS (
-        SELECT 1 FROM unnest(tags) AS tag, unnest($8::text[]) AS excluded
-        WHERE lower(tag) = lower(excluded)
-    )
+    FROM items i
+    WHERE /* tag_filter */
 ), scored AS (
     SELECT distances.*,
         (coalesce(text_score * $3::double precision, 0) + coalesce(image_score * $4::double precision, 0)) /
