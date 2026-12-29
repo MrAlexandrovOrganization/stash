@@ -162,6 +162,12 @@ run only through this explicit command, never during checks or hooks.
 
 ## CI and autodeploy
 
+For a coordinator-only deployment, include `[server-only]` in the head commit
+message pushed to main. CI still checks and publishes the shared images and
+deploys the coordinator by digest. It skips promotion of the stable worker
+release, so automatic updaters keep their existing target. Use this only
+when the deployed workers remain compatible with the new coordinator.
+
 CI uses Make to check, build and publish immutable CPU (amd64/arm64)
 images to public GHCR packages. Only after the server deployment succeeds is the
 stable release marker promoted. The server consumes the already published amd64

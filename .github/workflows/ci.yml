@@ -93,6 +93,7 @@ jobs:
 
   approve:
     needs: [workers, deploy]
+    if: success() && !contains(github.event.head_commit.message, '[server-only]')
     runs-on: ubuntu-24.04
     permissions:
       contents: read
